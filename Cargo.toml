@@ -1,0 +1,11 @@
+[package]
+name = "x12-edifact-zero"
+version = "0.1.0"
+edition = "2021"
+authors = ["Chaitanya Bharath Gopu"]
+license = "Apache-2.0"
+description = "Zero-copy ANSI X12 and EDIFACT parser"
+repository = "https://github.com/gchaitanyabharath9/x12-edifact-zero"
+homepage = "https://omnigcloud.com"
+keywords = ["edi", "x12", "edifact", "parser", "rust"]
+categories = ["parsing"]
