@@ -3,6 +3,10 @@
 Borrowing tokenizer for ANSI X12 and UN/EDIFACT interchanges, with delimiter detection, envelope checks and a streaming reader.
 
 [![ci](https://github.com/gchaitanyabharath9/x12-edifact-parser/actions/workflows/ci.yml/badge.svg)](https://github.com/gchaitanyabharath9/x12-edifact-parser/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/x12-edifact-parser.svg)](https://crates.io/crates/x12-edifact-parser)
+[![docs.rs](https://docs.rs/x12-edifact-parser/badge.svg)](https://docs.rs/x12-edifact-parser)
+[![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/gchaitanyabharath9/x12-edifact-parser/badge)](https://securityscorecards.dev/viewer/?uri=github.com/gchaitanyabharath9/x12-edifact-parser)
 
 The slice parser returns `&str` slices of your input for segments, elements and components. Not allocating per segment is a design goal, not a guarantee (envelope checks keep a few small owned values, errors own their strings, `unescape()` allocates when a release character is present, and the streaming reader copies each segment into a `String`).
 
