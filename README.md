@@ -120,4 +120,4 @@ Changes are listed in [CHANGELOG.md](CHANGELOG.md). The output of the last local
 
 ## Licence
 
-Apache-2.0 (see `LICENSE-APACHE`). © Chaitanya Bharath Gopu.
+Apache-2.0 (see `LICENSE`). © Chaitanya Bharath Gopu.
