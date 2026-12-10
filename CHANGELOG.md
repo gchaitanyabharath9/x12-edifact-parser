@@ -7,6 +7,8 @@ to crates.io yet.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-10
+
 ### Added
 
 - EDIFACT repetition separator: UNA position 5, or `*` for syntax version 4
