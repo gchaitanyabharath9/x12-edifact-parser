@@ -102,7 +102,7 @@ impl From<io::Error> for StreamError {
 ///
 /// ```
 /// use std::io::BufReader;
-/// use x12_edifact_zero::SegmentReader;
+/// use x12_edifact_parser::SegmentReader;
 ///
 /// let data = "UNB+UNOC:3+S+R+261210:1200+R1'\nUNH+1+ORDERS:D:96A:UN'\nUNT+2+1'\nUNZ+1+R1'\n";
 /// // A 4-byte buffer: most segments cross a read boundary.

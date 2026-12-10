@@ -9,6 +9,10 @@ to crates.io yet.
 
 ## [0.3.0] - 2026-12-10
 
+### Changed
+
+- Renamed from `x12-edifact-zero` to `x12-edifact-parser` (repository, package). GitHub redirects the old repository URL.
+
 ### Added
 
 - EDIFACT repetition separator: UNA position 5, or `*` for syntax version 4

@@ -4,7 +4,7 @@
 
 use std::io::BufReader;
 
-use x12_edifact_zero::{unescape, Interchange, ParseOptions, SegmentReader, StreamError};
+use x12_edifact_parser::{unescape, Interchange, ParseOptions, SegmentReader, StreamError};
 
 const X12_850: &str = include_str!("fixtures/x12_850.edi");
 const X12_810: &str = include_str!("fixtures/x12_810.edi");

@@ -1,14 +1,14 @@
 [package]
-name = "x12-edifact-zero"
+name = "x12-edifact-parser"
 version = "0.3.0"
 edition = "2021"
 rust-version = "1.82"
 authors = ["Chaitanya Bharath Gopu"]
 license = "Apache-2.0"
-description = "Borrowing tokenizer for ANSI X12 and UN/EDIFACT interchanges with delimiter detection and envelope checks."
-repository = "https://github.com/gchaitanyabharath9/x12-edifact-zero"
-homepage = "https://github.com/gchaitanyabharath9/x12-edifact-zero"
-documentation = "https://docs.rs/x12-edifact-zero"
+description = "X12 and EDIFACT parser: a borrowing tokenizer (returns slices of your input) for ANSI X12 and UN/EDIFACT interchanges, with delimiter detection, envelope checks and a streaming reader."
+repository = "https://github.com/gchaitanyabharath9/x12-edifact-parser"
+homepage = "https://github.com/gchaitanyabharath9/x12-edifact-parser"
+documentation = "https://docs.rs/x12-edifact-parser"
 keywords = ["edi", "x12", "edifact", "parser", "tokenizer"]
 categories = ["parser-implementations", "parsing", "command-line-utilities"]
 readme = "README.md"

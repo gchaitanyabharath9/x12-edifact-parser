@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 
 fn bin() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_x12-edifact-zero"))
+    Command::new(env!("CARGO_BIN_EXE_x12-edifact-parser"))
 }
 
 fn run(args: &[&str]) -> Output {

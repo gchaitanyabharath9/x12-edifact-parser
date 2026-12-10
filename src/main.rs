@@ -4,10 +4,10 @@ use std::fs::File;
 use std::io::{self, BufReader, Write};
 use std::process::ExitCode;
 
-use x12_edifact_zero::{Interchange, ParseOptions, SegmentReader, StreamError};
+use x12_edifact_parser::{Interchange, ParseOptions, SegmentReader, StreamError};
 
-const USAGE: &str = "usage: x12-edifact-zero dump <file>
-       x12-edifact-zero validate [--numeric-control-numbers] <file>...";
+const USAGE: &str = "usage: x12-edifact-parser dump <file>
+       x12-edifact-parser validate [--numeric-control-numbers] <file>...";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();

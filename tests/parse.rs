@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use x12_edifact_zero::{unescape, Error, Format, Interchange, ISA_LEN};
+use x12_edifact_parser::{unescape, Error, Format, Interchange, ISA_LEN};
 
 const X12_850: &str = include_str!("fixtures/x12_850.edi");
 const X12_810: &str = include_str!("fixtures/x12_810.edi");
@@ -474,7 +474,7 @@ fn unknown_empty_and_garbage_inputs() {
 
 #[test]
 fn cli_dump_prints_one_segment_per_line() {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_x12-edifact-zero"))
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_x12-edifact-parser"))
         .args(["dump", "tests/fixtures/edifact_orders.edi"])
         .output()
         .unwrap();
@@ -484,14 +484,14 @@ fn cli_dump_prints_one_segment_per_line() {
     assert_eq!(lines.len(), 17);
     assert!(lines[0].starts_with("UNB [1]=\"UNOC:3\""));
 
-    let bad = std::process::Command::new(env!("CARGO_BIN_EXE_x12-edifact-zero"))
+    let bad = std::process::Command::new(env!("CARGO_BIN_EXE_x12-edifact-parser"))
         .args(["dump", "Cargo.toml"])
         .output()
         .unwrap();
     assert_eq!(bad.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&bad.stderr).contains("unknown format"));
 
-    let usage = std::process::Command::new(env!("CARGO_BIN_EXE_x12-edifact-zero"))
+    let usage = std::process::Command::new(env!("CARGO_BIN_EXE_x12-edifact-parser"))
         .output()
         .unwrap();
     assert_eq!(usage.status.code(), Some(2));

@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::io::{self, BufRead, BufReader, Read};
 use std::rc::Rc;
 
-use x12_edifact_zero::{
+use x12_edifact_parser::{
     Error, Format, Interchange, OwnedSegment, ParseOptions, SegmentReader, StreamError,
 };
 

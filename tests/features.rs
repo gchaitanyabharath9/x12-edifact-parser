@@ -1,7 +1,7 @@
 //! Repetition separator, several interchanges per input, numeric control
 //! numbers and byte offsets in errors.
 
-use x12_edifact_zero::{Error, Format, Interchange, LocatedError, ParseOptions};
+use x12_edifact_parser::{Error, Format, Interchange, LocatedError, ParseOptions};
 
 const X12_850: &str = include_str!("fixtures/x12_850.edi");
 const X12_810: &str = include_str!("fixtures/x12_810.edi");
