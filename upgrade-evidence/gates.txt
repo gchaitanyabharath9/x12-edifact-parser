@@ -56,3 +56,51 @@ test src\lib.rs - (line 14) ... ok
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
 
 exit=0
+
+# public-ready/2026-12 gates run 2026-12-10T14:43Z at commit 51b2c4f on MINGW64_NT-10.0-26300, cargo 1.97.1 (c980f4866 2026-06-30), rustc 1.97.1 (8bab26f4f 2026-07-14)
+$ cargo fmt --check
+exit=0
+$ cargo clippy --all-targets -- -D warnings
+    Checking x12-edifact-zero v0.2.0 (<repo>)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.99s
+exit=0
+$ cargo test
+     Running unittests src\lib.rs (<target>\debug\deps\x12_edifact_zero-1be8864e549e04bf.exe)
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src\main.rs (<target>\debug\deps\x12_edifact_zero-2d22e82e64cba04e.exe)
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\cli.rs (<target>\debug\deps\cli-ea3c9bb27a3184f0.exe)
+running 4 tests
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+     Running tests\features.rs (<target>\debug\deps\features-8d6a0a449bf062c3.exe)
+running 9 tests
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\hostile.rs (<target>\debug\deps\hostile-f2248a52c9d82094.exe)
+running 1 test
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.43s
+     Running tests\parse.rs (<target>\debug\deps\parse-ed20df9bd895e455.exe)
+running 24 tests
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+     Running tests\stream.rs (<target>\debug\deps\stream-2fa8990b226a5865.exe)
+running 10 tests
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+   Doc-tests x12_edifact_zero
+running 6 tests
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.21s
+exit=0
+$ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.14s
+exit=0
+$ cargo +1.82-x86_64-pc-windows-gnu test   (MSRV, local)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.49s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.38s
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.53s
+exit=0
+NOT RUN locally: CI matrix on ubuntu-latest / macos-latest (no remote runner from here); windows covered by the local run above.

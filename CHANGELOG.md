@@ -1,0 +1,48 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
+uses [Semantic Versioning](https://semver.org/). Nothing has been published
+to crates.io yet.
+
+## [Unreleased]
+
+### Added
+
+- EDIFACT repetition separator: UNA position 5, or `*` for syntax version 4
+  without UNA. `Element::repetitions()` now splits EDIFACT elements too.
+- `Interchange::parse_all` and `parse_all_with` for several interchanges in
+  one input; `Interchange::offset()` and `as_str()`.
+- `ParseOptions` with `numeric_control_numbers` (`0001` equals `1`).
+- `LocatedError` (byte offset plus `Error`) from `parse_with` and
+  `parse_all_with`.
+- `SegmentReader`: streaming reader over `BufRead` with a segment size limit,
+  per-interchange delimiter detection and envelope checks.
+- `validate` CLI subcommand that prints errors with byte offsets.
+- Hostile-input test with 10,000 mutated inputs; tests for each new feature.
+- CI on Linux, Windows and macOS, an MSRV job (Rust 1.82) and a docs job;
+  Dependabot; contributing guide, issue and pull request templates.
+
+### Changed
+
+- `dump` accepts files with several interchanges.
+- `Error` is `#[non_exhaustive]` and has two new variants, `SegmentTooLong`
+  and `InvalidUtf8` (used by `SegmentReader`).
+- Error offsets now count a leading UTF-8 BOM, so they are offsets into the
+  input as given.
+
+## [0.2.0] - 2026-12-10
+
+### Changed
+
+- Rewrite. The earlier code was a placeholder; 0.2.0 is the first version
+  that tokenizes real interchanges: format detection, X12 delimiters from
+  the ISA header, EDIFACT UNA handling and release characters, envelope
+  control and count checks with typed errors, and a `dump` CLI. Tested
+  against hand-written X12 850/810 and EDIFACT ORDERS/INVOIC samples.
+
+## [0.1.0] - 2026-12-06
+
+### Added
+
+- Initial repository with a placeholder implementation.
