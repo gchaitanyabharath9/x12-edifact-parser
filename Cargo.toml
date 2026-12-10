@@ -1,10 +1,11 @@
 [package]
 name = "x12-edifact-zero"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 authors = ["Chaitanya Bharath Gopu"]
 license = "Apache-2.0"
-description = "ANSI X12 / EDIFACT envelope parser (early-stage placeholder)."
+description = "Borrowing tokenizer for ANSI X12 and UN/EDIFACT interchanges with delimiter detection and envelope checks."
 repository = "https://github.com/gchaitanyabharath9/x12-edifact-zero"
 keywords = ["edi", "x12", "edifact", "parser", "rust"]
 categories = ["parsing"]
+readme = "README.md"
