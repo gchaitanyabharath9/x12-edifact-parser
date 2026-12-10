@@ -8,17 +8,17 @@ The slice parser returns `&str` slices of your input for segments, elements and 
 
 ## Install
 
-Nothing is published to crates.io yet. Install the CLI from git:
+Install the CLI from crates.io:
 
 ```bash
-cargo install --git https://github.com/gchaitanyabharath9/x12-edifact-parser
+cargo install x12-edifact-parser
 ```
 
 or use the library from git in `Cargo.toml`:
 
 ```toml
 [dependencies]
-x12-edifact-parser = { git = "https://github.com/gchaitanyabharath9/x12-edifact-parser" }
+x12-edifact-parser = "0.3"
 ```
 
 Minimum supported Rust version: 1.82.
