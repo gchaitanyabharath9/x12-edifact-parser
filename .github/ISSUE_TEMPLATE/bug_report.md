@@ -25,6 +25,6 @@ names and values with made-up ones before posting.
 
 **Versions**
 
-- x12-edifact-zero commit or version:
+- x12-edifact-parser commit or version:
 - `rustc --version`:
 - OS:

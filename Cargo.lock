@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "x12-edifact-zero"
-version = "0.2.0"
+name = "x12-edifact-parser"
+version = "0.3.0"

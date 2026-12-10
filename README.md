@@ -1,24 +1,24 @@
-# x12-edifact-zero
+# x12-edifact-parser
 
 Borrowing tokenizer for ANSI X12 and UN/EDIFACT interchanges, with delimiter detection, envelope checks and a streaming reader.
 
-[![ci](https://github.com/gchaitanyabharath9/x12-edifact-zero/actions/workflows/ci.yml/badge.svg)](https://github.com/gchaitanyabharath9/x12-edifact-zero/actions/workflows/ci.yml)
+[![ci](https://github.com/gchaitanyabharath9/x12-edifact-parser/actions/workflows/ci.yml/badge.svg)](https://github.com/gchaitanyabharath9/x12-edifact-parser/actions/workflows/ci.yml)
 
-The slice parser returns `&str` slices of your input for segments, elements and components. The "zero" in the crate name refers to a design goal of no allocation per segment; it is not a guarantee (envelope checks keep a few small owned values, errors own their strings, `unescape()` allocates when a release character is present, and the streaming reader copies each segment into a `String`).
+The slice parser returns `&str` slices of your input for segments, elements and components. Not allocating per segment is a design goal, not a guarantee (envelope checks keep a few small owned values, errors own their strings, `unescape()` allocates when a release character is present, and the streaming reader copies each segment into a `String`).
 
 ## Install
 
 Nothing is published to crates.io yet. Install the CLI from git:
 
 ```bash
-cargo install --git https://github.com/gchaitanyabharath9/x12-edifact-zero
+cargo install --git https://github.com/gchaitanyabharath9/x12-edifact-parser
 ```
 
 or use the library from git in `Cargo.toml`:
 
 ```toml
 [dependencies]
-x12-edifact-zero = { git = "https://github.com/gchaitanyabharath9/x12-edifact-zero" }
+x12-edifact-parser = { git = "https://github.com/gchaitanyabharath9/x12-edifact-parser" }
 ```
 
 Minimum supported Rust version: 1.82.
@@ -28,19 +28,19 @@ Minimum supported Rust version: 1.82.
 From a clone of this repository (output pasted from a local run):
 
 ```text
-$ x12-edifact-zero validate tests/fixtures/x12_850.edi tests/fixtures/edifact_invoic.edi
+$ x12-edifact-parser validate tests/fixtures/x12_850.edi tests/fixtures/edifact_invoic.edi
 tests/fixtures/x12_850.edi: ok (1 interchange(s), 12 segment(s))
 tests/fixtures/edifact_invoic.edi: ok (1 interchange(s), 17 segment(s))
 
 $ cat tests/fixtures/x12_850.edi tests/fixtures/edifact_orders.edi > both.edi
 $ sed 's/UNT+15+1/UNT+14+1/' tests/fixtures/edifact_orders.edi > bad.edi
-$ x12-edifact-zero validate both.edi bad.edi
+$ x12-edifact-parser validate both.edi bad.edi
 both.edi: ok (2 interchange(s), 29 segment(s))
 bad.edi: byte 325: UNT01 declares "14" but 15 were counted
 $ echo $?
 1
 
-$ x12-edifact-zero dump tests/fixtures/edifact_invoic.edi | head -4
+$ x12-edifact-parser dump tests/fixtures/edifact_invoic.edi | head -4
 UNB [1]="UNOC:3" [2]="SENDER01:14" [3]="RECEIVER01:14" [4]="261210:1300" [5]="REF0002"
 UNH [1]="INV1" [2]="INVOIC:D:96A:UN"
 BGM [1]="380" [2]="INV-7781" [3]="9"
@@ -50,7 +50,7 @@ DTM [1]="137:20261210:102"
 Library:
 
 ```rust
-use x12_edifact_zero::{Format, Interchange};
+use x12_edifact_parser::{Format, Interchange};
 
 let edi = "UNB+UNOC:3+SENDER+RECEIVER+261210:1200+REF1'\
            UNH+1+ORDERS:D:96A:UN'FTX+AAI+++Call ahead?+confirm'UNT+3+1'\
@@ -66,7 +66,7 @@ Streaming a large file:
 
 ```rust,no_run
 use std::{fs::File, io::BufReader};
-use x12_edifact_zero::SegmentReader;
+use x12_edifact_parser::SegmentReader;
 
 let file = File::open("big.edi").unwrap();
 for seg in SegmentReader::new(BufReader::new(file)).max_segment_len(64 * 1024) {

@@ -21,7 +21,7 @@
 //!   holding the whole input in memory, checking envelopes as it goes.
 //!
 //! ```
-//! use x12_edifact_zero::{Format, Interchange};
+//! use x12_edifact_parser::{Format, Interchange};
 //!
 //! let edi = "UNB+UNOC:3+SENDER+RECEIVER+261210:1200+REF1'\
 //!            UNH+1+ORDERS:D:96A:UN'FTX+AAI+++Call ahead?+confirm'UNT+3+1'\
@@ -487,7 +487,7 @@ fn check_tag(seg: &Segment<'_>, offset: usize) -> Result<(), Error> {
 /// and [`SegmentReader::with_options`].
 ///
 /// ```
-/// use x12_edifact_zero::{Interchange, ParseOptions};
+/// use x12_edifact_parser::{Interchange, ParseOptions};
 ///
 /// // UNB05 is "0001" but UNZ02 is "1": a text mismatch, a numeric match.
 /// let edi = "UNB+UNOC:3+S+R+261210:1200+0001'UNZ+0+1'";
@@ -576,7 +576,7 @@ impl<'a> Interchange<'a> {
     /// and [`Interchange::parse_with`] for options and byte offsets in errors.
     ///
     /// ```
-    /// use x12_edifact_zero::{Error, Interchange};
+    /// use x12_edifact_parser::{Error, Interchange};
     ///
     /// let ok = "UNB+UNOC:3+S+R+261210:1200+R1'UNZ+0+R1'";
     /// assert_eq!(Interchange::parse(ok).unwrap().control_number(), "R1");
@@ -591,7 +591,7 @@ impl<'a> Interchange<'a> {
     /// byte offset where the problem was found.
     ///
     /// ```
-    /// use x12_edifact_zero::{Interchange, ParseOptions};
+    /// use x12_edifact_parser::{Interchange, ParseOptions};
     ///
     /// let bad = "UNB+UNOC:3+S+R+261210:1200+R1'UNH+1+ORDERS:D:96A:UN'UNT+9+1'UNZ+1+R1'";
     /// let err = Interchange::parse_with(bad, ParseOptions::default()).unwrap_err();
@@ -608,7 +608,7 @@ impl<'a> Interchange<'a> {
     /// from one interchange to the next.
     ///
     /// ```
-    /// use x12_edifact_zero::{Format, Interchange};
+    /// use x12_edifact_parser::{Format, Interchange};
     ///
     /// let two = "UNB+UNOC:3+S+R+261210:1200+R1'UNZ+0+R1'\n\
     ///            UNA:+.? 'UNB+UNOC:3+S+R+261210:1200+R2'UNZ+0+R2'\n";
