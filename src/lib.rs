@@ -11,6 +11,15 @@
 //! [`unescape`], which return [`Cow<str>`] and only allocate when a release
 //! character is actually present.
 //!
+//! Other entry points:
+//!
+//! - [`Interchange::parse_all`] reads several interchanges from one input.
+//! - [`Interchange::parse_with`] takes [`ParseOptions`] (for example numeric
+//!   control-number comparison) and returns a [`LocatedError`] with the byte
+//!   offset of the problem.
+//! - [`SegmentReader`] reads segments from any [`std::io::BufRead`] without
+//!   holding the whole input in memory, checking envelopes as it goes.
+//!
 //! ```
 //! use x12_edifact_zero::{Format, Interchange};
 //!
@@ -28,6 +37,9 @@
 
 use std::borrow::Cow;
 use std::fmt;
+
+mod stream;
+pub use stream::{OwnedSegment, SegmentReader, StreamError};
 
 /// Length in bytes of an X12 ISA segment, terminator included.
 pub const ISA_LEN: usize = 106;
@@ -48,7 +60,8 @@ pub struct Delimiters {
     pub element: u8,
     /// Separates components within a composite element (`:` by convention).
     pub component: u8,
-    /// X12 repetition separator from ISA11, if ISA11 holds a separator.
+    /// Repetition separator: X12 ISA11 if it holds a separator; EDIFACT UNA
+    /// position 5 if not a space, or `*` for syntax version 4 without UNA.
     pub repetition: Option<u8>,
     /// Ends a segment (`~` / `'` by convention).
     pub segment: u8,
@@ -102,8 +115,9 @@ impl Delimiters {
     }
 }
 
-/// Everything that can go wrong in [`Interchange::parse`].
+/// Everything that can go wrong in [`Interchange::parse`] and [`SegmentReader`].
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Error {
     /// The input is empty (or only whitespace).
     Empty,
@@ -163,6 +177,14 @@ pub enum Error {
         /// Number actually counted.
         actual: usize,
     },
+    /// [`SegmentReader`]: a segment (or header) is longer than the limit
+    /// set with [`SegmentReader::max_segment_len`].
+    SegmentTooLong {
+        /// The limit in bytes.
+        limit: usize,
+    },
+    /// [`SegmentReader`]: a segment is not valid UTF-8.
+    InvalidUtf8,
 }
 
 impl fmt::Display for Error {
@@ -203,6 +225,10 @@ impl fmt::Display for Error {
                 declared,
                 actual,
             } => write!(f, "{element} declares {declared:?} but {actual} were counted"),
+            Error::SegmentTooLong { limit } => {
+                write!(f, "segment longer than the {limit}-byte limit")
+            }
+            Error::InvalidUtf8 => write!(f, "segment is not valid UTF-8"),
         }
     }
 }
@@ -378,7 +404,8 @@ impl<'a> Element<'a> {
         self.components().nth(n)
     }
 
-    /// X12 repetitions split on the ISA11 repetition separator. Without a
+    /// Repetitions split on the repetition separator (X12 ISA11, EDIFACT
+    /// syntax version 4). Release characters are honoured. Without a
     /// repetition separator this yields the element itself once.
     pub fn repetitions(&self) -> impl Iterator<Item = Element<'a>> + Clone {
         let delims = self.delims;
@@ -436,10 +463,7 @@ impl<'a> Segments<'a> {
             raw: &self.input[start..end],
             delims: self.delims,
         };
-        let tag = seg.tag();
-        if tag.is_empty() || !tag.bytes().all(|b| b.is_ascii_alphanumeric()) {
-            return Err(Error::InvalidTag { offset: start });
-        }
+        check_tag(&seg, start)?;
         Ok(Some((start, seg)))
     }
 }
@@ -451,10 +475,93 @@ impl<'a> Iterator for Segments<'a> {
     }
 }
 
+fn check_tag(seg: &Segment<'_>, offset: usize) -> Result<(), Error> {
+    let tag = seg.tag();
+    if tag.is_empty() || !tag.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err(Error::InvalidTag { offset });
+    }
+    Ok(())
+}
+
+/// Options for [`Interchange::parse_with`], [`Interchange::parse_all_with`]
+/// and [`SegmentReader::with_options`].
+///
+/// ```
+/// use x12_edifact_zero::{Interchange, ParseOptions};
+///
+/// // UNB05 is "0001" but UNZ02 is "1": a text mismatch, a numeric match.
+/// let edi = "UNB+UNOC:3+S+R+261210:1200+0001'UNZ+0+1'";
+/// assert!(Interchange::parse(edi).is_err());
+/// let opts = ParseOptions::default().numeric_control_numbers(true);
+/// assert!(Interchange::parse_with(edi, opts).is_ok());
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ParseOptions {
+    numeric: bool,
+}
+
+impl ParseOptions {
+    /// Compare header/trailer control references numerically when both are
+    /// all ASCII digits, so `0001` equals `1`. Off by default: values are
+    /// compared as trimmed text. Values that are not all digits are always
+    /// compared as text.
+    pub fn numeric_control_numbers(mut self, on: bool) -> Self {
+        self.numeric = on;
+        self
+    }
+
+    /// Whether numeric control-number comparison is on.
+    pub fn is_numeric_control_numbers(&self) -> bool {
+        self.numeric
+    }
+}
+
+/// An [`Error`] together with the byte offset in the input where it was found.
+///
+/// For errors at a segment, the offset is the first byte of that segment.
+/// For a missing trailer it is the end of the data that was read. For header
+/// problems (delimiters, ISA length) it is the start of the interchange.
+/// Offsets count from the start of the input, including any UTF-8 BOM.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocatedError {
+    /// Byte offset from the start of the input.
+    pub offset: u64,
+    /// What went wrong.
+    pub error: Error,
+}
+
+impl LocatedError {
+    fn at(offset: usize, error: Error) -> Self {
+        // An error that carries its own offset wins over the caller's guess.
+        let offset = match &error {
+            Error::UnterminatedSegment { offset } | Error::InvalidTag { offset } => *offset,
+            _ => offset,
+        };
+        LocatedError {
+            offset: offset as u64,
+            error,
+        }
+    }
+}
+
+impl fmt::Display for LocatedError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "byte {}: {}", self.offset, self.error)
+    }
+}
+
+impl std::error::Error for LocatedError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.error)
+    }
+}
+
 /// A parsed, envelope-checked interchange borrowing from the input text.
 #[derive(Debug, Clone)]
 pub struct Interchange<'a> {
+    /// Input up to the end of this interchange (earlier interchanges included).
     input: &'a str,
+    start: usize,
     body_start: usize,
     format: Format,
     delims: Delimiters,
@@ -463,17 +570,69 @@ pub struct Interchange<'a> {
 
 impl<'a> Interchange<'a> {
     /// Detect the format, read delimiters, tokenize and check the envelope.
+    ///
+    /// The input must hold exactly one interchange (trailing CR/LF allowed).
+    /// Use [`Interchange::parse_all`] for several interchanges in one input,
+    /// and [`Interchange::parse_with`] for options and byte offsets in errors.
+    ///
+    /// ```
+    /// use x12_edifact_zero::{Error, Interchange};
+    ///
+    /// let ok = "UNB+UNOC:3+S+R+261210:1200+R1'UNZ+0+R1'";
+    /// assert_eq!(Interchange::parse(ok).unwrap().control_number(), "R1");
+    /// let bad = "UNB+UNOC:3+S+R+261210:1200+R1'UNZ+0+R2'";
+    /// assert!(matches!(Interchange::parse(bad), Err(Error::ControlMismatch { .. })));
+    /// ```
     pub fn parse(input: &'a str) -> Result<Self, Error> {
-        let input = input.strip_prefix('\u{feff}').unwrap_or(input);
-        if input.trim().is_empty() {
-            return Err(Error::Empty);
-        }
-        if input.starts_with("ISA") {
-            parse_x12(input)
-        } else if input.starts_with("UNA") || input.starts_with("UNB") {
-            parse_edifact(input)
-        } else {
-            Err(Error::UnknownFormat)
+        Self::parse_with(input, ParseOptions::default()).map_err(|e| e.error)
+    }
+
+    /// Like [`Interchange::parse`], with options, and errors that carry the
+    /// byte offset where the problem was found.
+    ///
+    /// ```
+    /// use x12_edifact_zero::{Interchange, ParseOptions};
+    ///
+    /// let bad = "UNB+UNOC:3+S+R+261210:1200+R1'UNH+1+ORDERS:D:96A:UN'UNT+9+1'UNZ+1+R1'";
+    /// let err = Interchange::parse_with(bad, ParseOptions::default()).unwrap_err();
+    /// assert_eq!(err.offset, 52); // the UNT segment
+    /// assert_eq!(err.to_string(), "byte 52: UNT01 declares \"9\" but 2 were counted");
+    /// ```
+    pub fn parse_with(input: &'a str, opts: ParseOptions) -> Result<Self, LocatedError> {
+        let start = first_start(input)?;
+        parse_one(input, start, opts, false).map(|(ic, _)| ic)
+    }
+
+    /// Parse every interchange in `input`, one after another. CR and LF
+    /// between interchanges are skipped; formats and delimiters may differ
+    /// from one interchange to the next.
+    ///
+    /// ```
+    /// use x12_edifact_zero::{Format, Interchange};
+    ///
+    /// let two = "UNB+UNOC:3+S+R+261210:1200+R1'UNZ+0+R1'\n\
+    ///            UNA:+.? 'UNB+UNOC:3+S+R+261210:1200+R2'UNZ+0+R2'\n";
+    /// let all = Interchange::parse_all(two).unwrap();
+    /// assert_eq!(all.len(), 2);
+    /// assert_eq!(all[1].control_number(), "R2");
+    /// assert_eq!(all[1].offset(), 40);
+    /// assert!(all.iter().all(|ic| ic.format() == Format::Edifact));
+    /// ```
+    pub fn parse_all(input: &'a str) -> Result<Vec<Self>, Error> {
+        Self::parse_all_with(input, ParseOptions::default()).map_err(|e| e.error)
+    }
+
+    /// Like [`Interchange::parse_all`], with options and located errors.
+    pub fn parse_all_with(input: &'a str, opts: ParseOptions) -> Result<Vec<Self>, LocatedError> {
+        let mut pos = first_start(input)?;
+        let mut out = Vec::new();
+        loop {
+            let (ic, end) = parse_one(input, pos, opts, true)?;
+            out.push(ic);
+            pos = skip_newlines(input.as_bytes(), end);
+            if pos >= input.len() {
+                return Ok(out);
+            }
         }
     }
 
@@ -490,6 +649,18 @@ impl<'a> Interchange<'a> {
     /// The raw UNA service string advice (9 bytes), if present.
     pub fn una(&self) -> Option<&'a str> {
         self.una
+    }
+
+    /// Byte offset in the input where this interchange starts (its `ISA`,
+    /// `UNA` or `UNB`).
+    pub fn offset(&self) -> usize {
+        self.start
+    }
+
+    /// The text of this interchange, from its first byte to the end of its
+    /// trailer segment (for the last or only interchange: to the end of input).
+    pub fn as_str(&self) -> &'a str {
+        &self.input[self.start..]
     }
 
     /// Interchange control reference: ISA13 (X12) or UNB05 (EDIFACT), as written.
@@ -514,55 +685,81 @@ impl<'a> Interchange<'a> {
     }
 }
 
-fn val<'a>(seg: &Segment<'a>, n: usize) -> Cow<'a, str> {
-    match seg.element(n) {
-        Some(e) => match e.unescape() {
-            Cow::Borrowed(s) => Cow::Borrowed(s.trim()),
-            Cow::Owned(s) => Cow::Owned(s.trim().to_owned()),
-        },
-        None => Cow::Borrowed(""),
+/// Offset of the first interchange: after a UTF-8 BOM, if any.
+fn first_start(input: &str) -> Result<usize, LocatedError> {
+    let start = if input.starts_with('\u{feff}') { 3 } else { 0 };
+    if input[start..].trim().is_empty() {
+        return Err(LocatedError::at(start, Error::Empty));
     }
+    Ok(start)
 }
 
-fn check_control(
-    header: &'static str,
-    trailer: &'static str,
-    header_value: &str,
-    trailer_value: &str,
-) -> Result<(), Error> {
-    if header_value == trailer_value {
-        Ok(())
+/// Parse one interchange starting at byte `start`. With `multi`, stop after
+/// its trailer and return the offset just past it; otherwise any further
+/// segment is an error.
+fn parse_one(
+    input: &str,
+    start: usize,
+    opts: ParseOptions,
+    multi: bool,
+) -> Result<(Interchange<'_>, usize), LocatedError> {
+    let at = |error| LocatedError::at(start, error);
+    let rest = &input.as_bytes()[start..];
+    let (format, delims, body_start, una) = if rest.starts_with(b"ISA") {
+        (Format::X12, x12_delimiters(rest).map_err(at)?, start, None)
+    } else if rest.starts_with(b"UNA") {
+        let d = una_delimiters(rest).map_err(at)?;
+        let body = skip_newlines(input.as_bytes(), start + 9);
+        (Format::Edifact, d, body, Some(&input[start..start + 9]))
+    } else if rest.starts_with(b"UNB") {
+        let mut d = Delimiters::EDIFACT_DEFAULT;
+        if let Some(end) = find_unreleased(rest, 0, d.segment, d.release) {
+            let unb = Segment {
+                raw: &input[start..start + end],
+                delims: d,
+            };
+            apply_syntax_version(&mut d, &unb);
+        }
+        (Format::Edifact, d, start, None)
     } else {
-        Err(Error::ControlMismatch {
-            header,
-            trailer,
-            header_value: header_value.to_owned(),
-            trailer_value: trailer_value.to_owned(),
-        })
+        return Err(at(Error::UnknownFormat));
+    };
+    delims.validate().map_err(at)?;
+    let mut segs = Segments {
+        input,
+        pos: body_start,
+        delims,
+    };
+    let mut checker = Checker::new(format, opts);
+    loop {
+        let here = segs.pos;
+        match segs.try_next() {
+            Err(e) => return Err(LocatedError::at(here, e)),
+            Ok(None) => break,
+            Ok(Some((off, seg))) => {
+                checker.feed(&seg).map_err(|e| LocatedError::at(off, e))?;
+                if multi && checker.is_closed() {
+                    break;
+                }
+            }
+        }
     }
+    let end = segs.pos;
+    checker.finish().map_err(|e| LocatedError::at(end, e))?;
+    let ic = Interchange {
+        input: &input[..end],
+        start,
+        body_start,
+        format,
+        delims,
+        una,
+    };
+    Ok((ic, end))
 }
 
-fn check_count(element: &'static str, declared: &str, actual: usize) -> Result<(), Error> {
-    if declared.parse::<usize>().ok() == Some(actual) {
-        Ok(())
-    } else {
-        Err(Error::CountMismatch {
-            element,
-            declared: declared.to_owned(),
-            actual,
-        })
-    }
-}
-
-fn unexpected(seg: &Segment<'_>, index: usize) -> Error {
-    Error::UnexpectedSegment {
-        tag: seg.tag().to_owned(),
-        index,
-    }
-}
-
-fn parse_x12(input: &str) -> Result<Interchange<'_>, Error> {
-    let bytes = input.as_bytes();
+/// Read X12 delimiters from bytes starting with `ISA`. Returns
+/// [`Error::Truncated`] when the bytes end before ISA16 and its terminator.
+fn x12_delimiters(bytes: &[u8]) -> Result<Delimiters, Error> {
     const CTX: &str = "ISA header";
     if bytes.len() < 4 {
         return Err(Error::Truncated { context: CTX });
@@ -600,13 +797,9 @@ fn parse_x12(input: &str) -> Result<Interchange<'_>, Error> {
             "ISA segment contains non-ASCII bytes".into(),
         ));
     }
-    // ISA is ASCII, so slicing at byte offsets is safe.
-    let isa11 = input[..ISA_LEN - 1]
-        .split(element as char)
-        .nth(11)
-        .unwrap_or("");
-    let repetition = match isa11.as_bytes() {
-        [b] if !b.is_ascii_alphanumeric() && *b != b' ' => Some(*b),
+    let isa11 = bytes[..ISA_LEN - 1].split(|&b| b == element).nth(11);
+    let repetition = match isa11 {
+        Some([b]) if !b.is_ascii_alphanumeric() && *b != b' ' => Some(*b),
         _ => None,
     };
     let delims = Delimiters {
@@ -618,212 +811,309 @@ fn parse_x12(input: &str) -> Result<Interchange<'_>, Error> {
         decimal: None,
     };
     delims.validate()?;
-    let ic = Interchange {
-        input,
-        body_start: 0,
-        format: Format::X12,
-        delims,
-        una: None,
-    };
-    check_x12_envelope(&ic)?;
-    Ok(ic)
+    Ok(delims)
 }
 
-fn check_x12_envelope(ic: &Interchange<'_>) -> Result<(), Error> {
-    let mut it = ic.segments();
-    let (_, isa) = it.try_next()?.ok_or(Error::MissingSegment { tag: "ISA" })?;
-    let isa13 = val(&isa, 13);
-    let mut gs_count = 0usize;
-    let mut group: Option<(Cow<'_, str>, usize)> = None; // (GS06, ST count)
-    let mut tx: Option<(Cow<'_, str>, usize)> = None; // (ST02, segment count)
-    let mut closed = false;
-    let mut index = 0;
-    while let Some((_, seg)) = it.try_next()? {
-        index += 1;
-        if closed {
-            return Err(unexpected(&seg, index));
-        }
-        match seg.tag() {
-            "GS" => {
-                if group.is_some() {
-                    return Err(unexpected(&seg, index));
-                }
-                gs_count += 1;
-                group = Some((val(&seg, 6), 0));
-            }
-            "ST" => match (&mut group, &tx) {
-                (Some((_, st_count)), None) => {
-                    *st_count += 1;
-                    tx = Some((val(&seg, 2), 1));
-                }
-                _ => return Err(unexpected(&seg, index)),
-            },
-            "SE" => {
-                let Some((st02, count)) = tx.take() else {
-                    return Err(unexpected(&seg, index));
-                };
-                check_control("ST02", "SE02", &st02, &val(&seg, 2))?;
-                check_count("SE01", &val(&seg, 1), count + 1)?;
-            }
-            "GE" => {
-                if tx.is_some() {
-                    return Err(Error::MissingSegment { tag: "SE" });
-                }
-                let Some((gs06, st_count)) = group.take() else {
-                    return Err(unexpected(&seg, index));
-                };
-                check_control("GS06", "GE02", &gs06, &val(&seg, 2))?;
-                check_count("GE01", &val(&seg, 1), st_count)?;
-            }
-            "IEA" => {
-                if tx.is_some() {
-                    return Err(Error::MissingSegment { tag: "SE" });
-                }
-                if group.is_some() {
-                    return Err(Error::MissingSegment { tag: "GE" });
-                }
-                check_control("ISA13", "IEA02", &isa13, &val(&seg, 2))?;
-                check_count("IEA01", &val(&seg, 1), gs_count)?;
-                closed = true;
-            }
-            "ISA" => return Err(unexpected(&seg, index)),
-            "TA1" if tx.is_none() => {}
-            _ => match &mut tx {
-                Some((_, count)) => *count += 1,
-                None => return Err(unexpected(&seg, index)),
-            },
-        }
+/// Read EDIFACT delimiters from a UNA service string advice (`bytes` starts
+/// with `UNA`). Position 5 is the repetition separator (syntax version 4);
+/// a space there means none, as does a space in the release position.
+fn una_delimiters(bytes: &[u8]) -> Result<Delimiters, Error> {
+    if bytes.len() < 9 {
+        return Err(Error::Truncated {
+            context: "UNA service string advice",
+        });
     }
-    if tx.is_some() {
-        return Err(Error::MissingSegment { tag: "SE" });
+    let s = &bytes[3..9];
+    if !s.is_ascii() {
+        return Err(Error::InvalidDelimiter(
+            "UNA service string advice contains non-ASCII bytes".into(),
+        ));
     }
-    if group.is_some() {
-        return Err(Error::MissingSegment { tag: "GE" });
-    }
-    if !closed {
-        return Err(Error::MissingSegment { tag: "IEA" });
-    }
-    Ok(())
-}
-
-fn parse_edifact(input: &str) -> Result<Interchange<'_>, Error> {
-    let bytes = input.as_bytes();
-    let (delims, body_start, una) = if input.starts_with("UNA") {
-        if bytes.len() < 9 {
-            return Err(Error::Truncated {
-                context: "UNA service string advice",
-            });
-        }
-        let s = &bytes[3..9];
-        if !s.is_ascii() {
-            return Err(Error::InvalidDelimiter(
-                "UNA service string advice contains non-ASCII bytes".into(),
-            ));
-        }
-        let delims = Delimiters {
-            component: s[0],
-            element: s[1],
-            decimal: Some(s[2]),
-            release: (s[3] != b' ').then_some(s[3]),
-            repetition: None,
-            segment: s[5],
-        };
-        (delims, skip_newlines(bytes, 9), Some(&input[..9]))
-    } else {
-        (Delimiters::EDIFACT_DEFAULT, 0, None)
+    let delims = Delimiters {
+        component: s[0],
+        element: s[1],
+        decimal: Some(s[2]),
+        release: (s[3] != b' ').then_some(s[3]),
+        repetition: (s[4] != b' ').then_some(s[4]),
+        segment: s[5],
     };
     delims.validate()?;
-    let ic = Interchange {
-        input,
-        body_start,
-        format: Format::Edifact,
-        delims,
-        una,
-    };
-    check_edifact_envelope(&ic)?;
-    Ok(ic)
+    Ok(delims)
 }
 
-fn check_edifact_envelope(ic: &Interchange<'_>) -> Result<(), Error> {
-    let mut it = ic.segments();
-    let (_, unb) = it.try_next()?.ok_or(Error::MissingSegment { tag: "UNB" })?;
+/// Without UNA, syntax version 4 (UNB01 component 2 = `4`) uses `*` as the
+/// repetition separator. Earlier versions have none.
+fn apply_syntax_version(delims: &mut Delimiters, unb: &Segment<'_>) {
     if unb.tag() != "UNB" {
-        return Err(Error::MissingSegment { tag: "UNB" });
+        return;
     }
-    let unb05 = val(&unb, 5);
-    let mut groups = 0usize;
-    let mut messages = 0usize;
-    let mut group: Option<(Cow<'_, str>, usize)> = None; // (UNG05, UNH count)
-    let mut msg: Option<(Cow<'_, str>, usize)> = None; // (UNH01, segment count)
-    let mut closed = false;
-    let mut index = 0;
-    while let Some((_, seg)) = it.try_next()? {
-        index += 1;
-        if closed {
-            return Err(unexpected(&seg, index));
+    let version = unb
+        .element(1)
+        .and_then(|e| e.component(1))
+        .map(|c| c.as_str().trim());
+    if version == Some("4") {
+        delims.repetition = Some(b'*');
+    }
+}
+
+fn val<'a>(seg: &Segment<'a>, n: usize) -> String {
+    match seg.element(n) {
+        Some(e) => e.unescape().trim().to_owned(),
+        None => String::new(),
+    }
+}
+
+/// Do two control references match? Text equality, or with `numeric`, equal
+/// values when both are non-empty runs of ASCII digits.
+fn same_control(a: &str, b: &str, numeric: bool) -> bool {
+    if a == b {
+        return true;
+    }
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
+    if !(numeric && digits(a) && digits(b)) {
+        return false;
+    }
+    let strip = |s: &'_ str| -> String { s.trim_start_matches('0').to_owned() };
+    strip(a) == strip(b)
+}
+
+fn check_count(element: &'static str, declared: &str, actual: usize) -> Result<(), Error> {
+    if declared.parse::<usize>().ok() == Some(actual) {
+        Ok(())
+    } else {
+        Err(Error::CountMismatch {
+            element,
+            declared: declared.to_owned(),
+            actual,
+        })
+    }
+}
+
+fn unexpected(seg: &Segment<'_>, index: usize) -> Error {
+    Error::UnexpectedSegment {
+        tag: seg.tag().to_owned(),
+        index,
+    }
+}
+
+/// Envelope state machine for one interchange, fed one segment at a time.
+/// Shared by [`Interchange::parse`] and [`SegmentReader`].
+#[derive(Debug, Clone)]
+struct Checker {
+    format: Format,
+    numeric: bool,
+    /// Segments fed so far (the next segment's index).
+    index: usize,
+    /// ISA13 / UNB05.
+    header: String,
+    /// X12: GS groups. EDIFACT: UNG groups.
+    groups: usize,
+    /// EDIFACT: UNH messages in the interchange.
+    messages: usize,
+    /// (GS06 / UNG05, ST / UNH count).
+    group: Option<(String, usize)>,
+    /// (ST02 / UNH01, segment count so far).
+    tx: Option<(String, usize)>,
+    closed: bool,
+}
+
+impl Checker {
+    fn new(format: Format, opts: ParseOptions) -> Self {
+        Checker {
+            format,
+            numeric: opts.numeric,
+            index: 0,
+            header: String::new(),
+            groups: 0,
+            messages: 0,
+            group: None,
+            tx: None,
+            closed: false,
         }
+    }
+
+    fn is_closed(&self) -> bool {
+        self.closed
+    }
+
+    fn control(
+        &self,
+        header: &'static str,
+        trailer: &'static str,
+        header_value: &str,
+        trailer_value: &str,
+    ) -> Result<(), Error> {
+        if same_control(header_value, trailer_value, self.numeric) {
+            Ok(())
+        } else {
+            Err(Error::ControlMismatch {
+                header,
+                trailer,
+                header_value: header_value.to_owned(),
+                trailer_value: trailer_value.to_owned(),
+            })
+        }
+    }
+
+    fn feed(&mut self, seg: &Segment<'_>) -> Result<(), Error> {
+        let index = self.index;
+        self.index += 1;
+        if index == 0 {
+            let (tag, n) = match self.format {
+                Format::X12 => ("ISA", 13),
+                Format::Edifact => ("UNB", 5),
+            };
+            if seg.tag() != tag {
+                return Err(Error::MissingSegment { tag });
+            }
+            self.header = val(seg, n);
+            return Ok(());
+        }
+        if self.closed {
+            return Err(unexpected(seg, index));
+        }
+        match self.format {
+            Format::X12 => self.feed_x12(seg, index),
+            Format::Edifact => self.feed_edifact(seg, index),
+        }
+    }
+
+    fn feed_x12(&mut self, seg: &Segment<'_>, index: usize) -> Result<(), Error> {
         match seg.tag() {
-            "UNG" => {
-                if group.is_some() || msg.is_some() || (messages > 0 && groups == 0) {
-                    return Err(unexpected(&seg, index));
+            "GS" => {
+                if self.group.is_some() {
+                    return Err(unexpected(seg, index));
                 }
-                groups += 1;
-                group = Some((val(&seg, 5), 0));
+                self.groups += 1;
+                self.group = Some((val(seg, 6), 0));
             }
-            "UNH" => {
-                if msg.is_some() || (groups > 0 && group.is_none()) {
-                    return Err(unexpected(&seg, index));
+            "ST" => match (&mut self.group, &self.tx) {
+                (Some((_, st_count)), None) => {
+                    *st_count += 1;
+                    self.tx = Some((val(seg, 2), 1));
                 }
-                messages += 1;
-                if let Some((_, n)) = &mut group {
-                    *n += 1;
-                }
-                msg = Some((val(&seg, 1), 1));
-            }
-            "UNT" => {
-                let Some((unh01, count)) = msg.take() else {
-                    return Err(unexpected(&seg, index));
+                _ => return Err(unexpected(seg, index)),
+            },
+            "SE" => {
+                let Some((st02, count)) = self.tx.take() else {
+                    return Err(unexpected(seg, index));
                 };
-                check_control("UNH01", "UNT02", &unh01, &val(&seg, 2))?;
-                check_count("UNT01", &val(&seg, 1), count + 1)?;
+                self.control("ST02", "SE02", &st02, &val(seg, 2))?;
+                check_count("SE01", &val(seg, 1), count + 1)?;
             }
-            "UNE" => {
-                if msg.is_some() {
-                    return Err(Error::MissingSegment { tag: "UNT" });
+            "GE" => {
+                if self.tx.is_some() {
+                    return Err(Error::MissingSegment { tag: "SE" });
                 }
-                let Some((ung05, n)) = group.take() else {
-                    return Err(unexpected(&seg, index));
+                let Some((gs06, st_count)) = self.group.take() else {
+                    return Err(unexpected(seg, index));
                 };
-                check_control("UNG05", "UNE02", &ung05, &val(&seg, 2))?;
-                check_count("UNE01", &val(&seg, 1), n)?;
+                self.control("GS06", "GE02", &gs06, &val(seg, 2))?;
+                check_count("GE01", &val(seg, 1), st_count)?;
             }
-            "UNZ" => {
-                if msg.is_some() {
-                    return Err(Error::MissingSegment { tag: "UNT" });
+            "IEA" => {
+                if self.tx.is_some() {
+                    return Err(Error::MissingSegment { tag: "SE" });
                 }
-                if group.is_some() {
-                    return Err(Error::MissingSegment { tag: "UNE" });
+                if self.group.is_some() {
+                    return Err(Error::MissingSegment { tag: "GE" });
                 }
-                check_control("UNB05", "UNZ02", &unb05, &val(&seg, 2))?;
-                let counted = if groups > 0 { groups } else { messages };
-                check_count("UNZ01", &val(&seg, 1), counted)?;
-                closed = true;
+                self.control("ISA13", "IEA02", &self.header, &val(seg, 2))?;
+                check_count("IEA01", &val(seg, 1), self.groups)?;
+                self.closed = true;
             }
-            "UNA" | "UNB" => return Err(unexpected(&seg, index)),
-            _ => match &mut msg {
+            "ISA" => return Err(unexpected(seg, index)),
+            "TA1" if self.tx.is_none() => {}
+            _ => match &mut self.tx {
                 Some((_, count)) => *count += 1,
-                None => return Err(unexpected(&seg, index)),
+                None => return Err(unexpected(seg, index)),
             },
         }
+        Ok(())
     }
-    if msg.is_some() {
-        return Err(Error::MissingSegment { tag: "UNT" });
+
+    fn feed_edifact(&mut self, seg: &Segment<'_>, index: usize) -> Result<(), Error> {
+        match seg.tag() {
+            "UNG" => {
+                if self.group.is_some()
+                    || self.tx.is_some()
+                    || (self.messages > 0 && self.groups == 0)
+                {
+                    return Err(unexpected(seg, index));
+                }
+                self.groups += 1;
+                self.group = Some((val(seg, 5), 0));
+            }
+            "UNH" => {
+                if self.tx.is_some() || (self.groups > 0 && self.group.is_none()) {
+                    return Err(unexpected(seg, index));
+                }
+                self.messages += 1;
+                if let Some((_, n)) = &mut self.group {
+                    *n += 1;
+                }
+                self.tx = Some((val(seg, 1), 1));
+            }
+            "UNT" => {
+                let Some((unh01, count)) = self.tx.take() else {
+                    return Err(unexpected(seg, index));
+                };
+                self.control("UNH01", "UNT02", &unh01, &val(seg, 2))?;
+                check_count("UNT01", &val(seg, 1), count + 1)?;
+            }
+            "UNE" => {
+                if self.tx.is_some() {
+                    return Err(Error::MissingSegment { tag: "UNT" });
+                }
+                let Some((ung05, n)) = self.group.take() else {
+                    return Err(unexpected(seg, index));
+                };
+                self.control("UNG05", "UNE02", &ung05, &val(seg, 2))?;
+                check_count("UNE01", &val(seg, 1), n)?;
+            }
+            "UNZ" => {
+                if self.tx.is_some() {
+                    return Err(Error::MissingSegment { tag: "UNT" });
+                }
+                if self.group.is_some() {
+                    return Err(Error::MissingSegment { tag: "UNE" });
+                }
+                self.control("UNB05", "UNZ02", &self.header, &val(seg, 2))?;
+                let counted = if self.groups > 0 {
+                    self.groups
+                } else {
+                    self.messages
+                };
+                check_count("UNZ01", &val(seg, 1), counted)?;
+                self.closed = true;
+            }
+            "UNA" | "UNB" => return Err(unexpected(seg, index)),
+            _ => match &mut self.tx {
+                Some((_, count)) => *count += 1,
+                None => return Err(unexpected(seg, index)),
+            },
+        }
+        Ok(())
     }
-    if group.is_some() {
-        return Err(Error::MissingSegment { tag: "UNE" });
+
+    /// Called at the end of the input: report anything left open.
+    fn finish(&self) -> Result<(), Error> {
+        let (first, tx, group, trailer) = match self.format {
+            Format::X12 => ("ISA", "SE", "GE", "IEA"),
+            Format::Edifact => ("UNB", "UNT", "UNE", "UNZ"),
+        };
+        if self.index == 0 {
+            return Err(Error::MissingSegment { tag: first });
+        }
+        if self.tx.is_some() {
+            return Err(Error::MissingSegment { tag: tx });
+        }
+        if self.group.is_some() {
+            return Err(Error::MissingSegment { tag: group });
+        }
+        if !self.closed {
+            return Err(Error::MissingSegment { tag: trailer });
+        }
+        Ok(())
     }
-    if !closed {
-        return Err(Error::MissingSegment { tag: "UNZ" });
-    }
-    Ok(())
 }
