@@ -1,25 +1,53 @@
 # x12-edifact-zero
 
-Borrowing tokenizer for ANSI X12 and UN/EDIFACT interchanges with delimiter detection and envelope checks.
+Borrowing tokenizer for ANSI X12 and UN/EDIFACT interchanges, with delimiter detection, envelope checks and a streaming reader.
 
-The parser returns `&str` slices of your input for segments, elements and components. The "zero" in the crate name refers to a design goal of no allocation per segment; it is not a guarantee (envelope checks keep a few small owned values, errors own their strings, and `unescape()` allocates when a release character is present).
+[![ci](https://github.com/gchaitanyabharath9/x12-edifact-zero/actions/workflows/ci.yml/badge.svg)](https://github.com/gchaitanyabharath9/x12-edifact-zero/actions/workflows/ci.yml)
 
-## What it does today
+The slice parser returns `&str` slices of your input for segments, elements and components. The "zero" in the crate name refers to a design goal of no allocation per segment; it is not a guarantee (envelope checks keep a few small owned values, errors own their strings, `unescape()` allocates when a release character is present, and the streaming reader copies each segment into a `String`).
 
-- **Format detection.** `Interchange::parse(&str)` treats input starting with `ISA` as X12 and input starting with `UNA` or `UNB` as EDIFACT. A leading UTF-8 BOM is skipped.
-- **X12 delimiters from the ISA header.** Element separator = byte 3, repetition separator = ISA11 (only when it is a single non-alphanumeric character; a letter such as `U` means "none"), component separator = ISA16, segment terminator = the byte right after ISA16.
-- **ISA length check.** The ISA segment must be exactly 106 bytes including its terminator (any trailing newline is not counted); otherwise `Error::IsaLength { found }`.
-- **EDIFACT delimiters.** An optional `UNA` service string advice sets component, element, decimal mark, release character, (reserved) and segment terminator. Without `UNA` the defaults `:+.? '` apply. A space in the release position means "no release character".
-- **Release character.** `?+` is a literal `+`, `??` a literal `?`, `?'` a literal `'`. Splitting honours releases; iteration still returns the raw borrowed text, and `unescape()` (on `Element`, `Component`, or the free function) returns a `Cow<str>` that only allocates when a release character is present.
-- **Optional CR/LF** after any segment terminator is skipped, so one-line files, LF files and CRLF files tokenize the same.
-- **Iteration.** `segments()` -> `Segment` (`tag()`, `element(n)`, `elements()`), `Element` (`components()`, `component(n)`, `repetitions()`), `Component`. Element 0 is the tag, so `element(13)` of the ISA segment is ISA13.
-- **Envelope checks with typed errors** (`Error::ControlMismatch`, `Error::CountMismatch`, `Error::MissingSegment`, `Error::UnexpectedSegment`):
-  - X12: ISA13 = IEA02, IEA01 = number of GS groups; GS06 = GE02, GE01 = number of ST; ST02 = SE02, SE01 = segments from ST to SE inclusive.
-  - EDIFACT: UNB05 = UNZ02, UNZ01 = number of UNG groups if any, else number of UNH messages; UNG05 = UNE02, UNE01 = number of UNH; UNH01 = UNT02, UNT01 = segments from UNH to UNT inclusive.
-  - Also rejected: unterminated trailing data, empty or non-alphanumeric segment tags, data segments outside a transaction/message, anything after IEA/UNZ, and delimiters that are non-ASCII, alphanumeric, a space, or duplicated.
-- **CLI.** `x12-edifact-zero dump <file>` prints one segment per line with element indexes (raw values, release characters kept). Exit status: 0 success, 1 read or parse error, 2 usage error.
+## Install
 
-## Library example
+Nothing is published to crates.io yet. Install the CLI from git:
+
+```bash
+cargo install --git https://github.com/gchaitanyabharath9/x12-edifact-zero
+```
+
+or use the library from git in `Cargo.toml`:
+
+```toml
+[dependencies]
+x12-edifact-zero = { git = "https://github.com/gchaitanyabharath9/x12-edifact-zero" }
+```
+
+Minimum supported Rust version: 1.82.
+
+## Quick start
+
+From a clone of this repository (output pasted from a local run):
+
+```text
+$ x12-edifact-zero validate tests/fixtures/x12_850.edi tests/fixtures/edifact_invoic.edi
+tests/fixtures/x12_850.edi: ok (1 interchange(s), 12 segment(s))
+tests/fixtures/edifact_invoic.edi: ok (1 interchange(s), 17 segment(s))
+
+$ cat tests/fixtures/x12_850.edi tests/fixtures/edifact_orders.edi > both.edi
+$ sed 's/UNT+15+1/UNT+14+1/' tests/fixtures/edifact_orders.edi > bad.edi
+$ x12-edifact-zero validate both.edi bad.edi
+both.edi: ok (2 interchange(s), 29 segment(s))
+bad.edi: byte 325: UNT01 declares "14" but 15 were counted
+$ echo $?
+1
+
+$ x12-edifact-zero dump tests/fixtures/edifact_invoic.edi | head -4
+UNB [1]="UNOC:3" [2]="SENDER01:14" [3]="RECEIVER01:14" [4]="261210:1300" [5]="REF0002"
+UNH [1]="INV1" [2]="INVOIC:D:96A:UN"
+BGM [1]="380" [2]="INV-7781" [3]="9"
+DTM [1]="137:20261210:102"
+```
+
+Library:
 
 ```rust
 use x12_edifact_zero::{Format, Interchange};
@@ -34,55 +62,62 @@ assert_eq!(ftx.element(4).unwrap().as_str(), "Call ahead?+confirm");
 assert_eq!(ftx.element(4).unwrap().unescape(), "Call ahead+confirm");
 ```
 
-(This is the crate's doc-test; `cargo test` runs it.)
+Streaming a large file:
 
-## CLI example
+```rust,no_run
+use std::{fs::File, io::BufReader};
+use x12_edifact_zero::SegmentReader;
 
-Output below was produced by running the commands in this repository (`cargo run -q -- ...`):
-
-```text
-$ x12-edifact-zero dump tests/fixtures/x12_850.edi
-ISA [1]="00" [2]="          " [3]="00" [4]="          " [5]="ZZ" [6]="SENDERID       " [7]="ZZ" [8]="RECEIVERID     " [9]="261210" [10]="1200" [11]="^" [12]="00501" [13]="000000101" [14]="0" [15]="T" [16]=":"
-GS [1]="PO" [2]="SENDERID" [3]="RECEIVERID" [4]="20261210" [5]="1200" [6]="101" [7]="X" [8]="005010"
-ST [1]="850" [2]="0001"
-BEG [1]="00" [2]="SA" [3]="PO-4521" [4]="" [5]="20261210"
-REF [1]="DP" [2]="038"
-N1 [1]="ST" [2]="EXAMPLE WAREHOUSE" [3]="92" [4]="0042"
-PO1 [1]="1" [2]="24" [3]="EA" [4]="9.95" [5]="" [6]="VP" [7]="WIDGET-A"
-PO1 [1]="2" [2]="6" [3]="CA" [4]="42.50" [5]="" [6]="VP" [7]="GADGET-B"
-CTT [1]="2"
-SE [1]="8" [2]="0001"
-GE [1]="1" [2]="101"
-IEA [1]="1" [2]="000000101"
-
-$ x12-edifact-zero dump bad.edi      # UNB+UNOC:3+S+R+261210:1200+R1'UNZ+2+R1'
-error: bad.edi: UNZ01 declares "2" but 0 were counted
+let file = File::open("big.edi").unwrap();
+for seg in SegmentReader::new(BufReader::new(file)).max_segment_len(64 * 1024) {
+    let seg = seg.unwrap(); // errors carry a byte offset
+    println!("{} at byte {}", seg.segment().tag(), seg.offset());
+}
 ```
+
+## Features
+
+- **Format detection.** Input starting with `ISA` is X12; input starting with `UNA` or `UNB` is EDIFACT. A leading UTF-8 BOM is skipped.
+- **X12 delimiters from the ISA header.** Element separator = byte 3, repetition separator = ISA11 (only when it is a single non-alphanumeric character), component separator = ISA16, segment terminator = the byte after ISA16. The ISA segment must be exactly 106 bytes including its terminator.
+- **EDIFACT delimiters.** The optional `UNA` sets component, element, decimal mark, release character, repetition separator (position 5) and segment terminator. Without `UNA` the defaults `:+.? '` apply, plus `*` as repetition separator when UNB01 declares syntax version 4. A space in the release or repetition position means "none".
+- **Release character.** `?+` is a literal `+`, `??` a literal `?`. Splitting honours releases; `unescape()` returns a `Cow<str>` that only allocates when a release character is present.
+- **Iteration.** `segments()` -> `Segment` (`tag()`, `element(n)`), `Element` (`components()`, `repetitions()`), `Component`. Element 0 is the tag, so `element(13)` of ISA is ISA13.
+- **Envelope checks with typed errors:**
+  - X12: ISA13 = IEA02, IEA01 = number of GS groups; GS06 = GE02, GE01 = number of ST; ST02 = SE02, SE01 = segments from ST to SE inclusive.
+  - EDIFACT: UNB05 = UNZ02, UNZ01 = number of UNG groups if any, else UNH messages; UNG05 = UNE02, UNE01 = number of UNH; UNH01 = UNT02, UNT01 = segments from UNH to UNT inclusive.
+  - Also rejected: unterminated data, empty or non-alphanumeric tags, data segments outside a transaction/message, and unusable or duplicated delimiters.
+- **Several interchanges per input.** `Interchange::parse_all` reads ISA...IEA and UNB...UNZ interchanges one after another (CR/LF between them allowed; formats may be mixed). `Interchange::parse` still accepts exactly one.
+- **Byte offsets in errors.** `parse_with` / `parse_all_with` return a `LocatedError { offset, error }`.
+- **Numeric control numbers (option).** `ParseOptions::default().numeric_control_numbers(true)` treats `0001` and `1` as equal when both are all digits. Off by default.
+- **Streaming reader.** `SegmentReader` reads from any `BufRead`, holding at most one partial segment plus one read chunk. Segments longer than `max_segment_len` (default 1 MiB) give `Error::SegmentTooLong`. Envelope checks run as segments arrive (`check_envelope(false)` to only tokenize).
+- **CLI.** `dump <file>` prints one segment per line with element indexes. `validate [--numeric-control-numbers] <file>...` streams each file and prints `ok` or the first error with its byte offset. Exit status: 0 success, 1 invalid input or read error, 2 usage error.
 
 The sample files in `tests/fixtures/` (X12 850 and 810, EDIFACT ORDERS and INVOIC) were written for this repository following the public segment structure of those messages; the party IDs and values are made up.
 
-## Build and test
+## Limitations
+
+- **Tokenizer only.** No implementation-guide or segment-dictionary validation: it does not know which segments an 850 or an ORDERS message requires, element data types, lengths or code lists.
+- **UTF-8 only.** `parse` takes `&str`; `SegmentReader` rejects segments that are not valid UTF-8. EDIFACT syntax levels such as UNOA-UNOC are Latin-1 or similar byte encodings; decode them first. Delimiters must be ASCII.
+- **Repetition separator in UNA position 5 is always honoured** when it is not a space, also for syntax version 3 interchanges where that position is reserved.
+- **No EDIFACT UIH/UIZ (interactive) envelopes, no UNO/UNP packages.** X12 TA1 is accepted between groups but not checked.
+- **Validation stops at the first error** in a file; there is no error recovery.
+- **CR and LF are skipped after any segment terminator** and between interchanges; whitespace elsewhere is data.
+- `Interchange::parse` checks the whole input before you can iterate it, so it reads the input twice. Use `SegmentReader` for large files.
+- No benchmarks are published.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). In short, these must pass:
 
 ```bash
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
 ```
 
-The output of the last local run is in `upgrade-evidence/gates.txt`.
+Changes are listed in [CHANGELOG.md](CHANGELOG.md). The output of the last local gate run is in `upgrade-evidence/gates.txt`.
 
-## Limitations
-
-- **Tokenizer only.** No implementation-guide or segment-dictionary validation: it does not know which segments or elements an 850 or an ORDERS message requires, element data types, min/max lengths or code lists.
-- **Input must be `&str` (UTF-8).** EDIFACT syntax levels such as UNOA-UNOC are Latin-1 or similar byte encodings; decode them to UTF-8 before parsing. Delimiters must be ASCII.
-- **One interchange per input.** Concatenated interchanges (several ISA...IEA or UNB...UNZ in one string) are rejected after the first trailer.
-- **No EDIFACT repetition separator** (syntax version 4 `*`); UNA does not carry it, and it is not split.
-- **No EDIFACT UIH/UIZ (interactive) envelopes, no UNO/UNP packages.** X12 TA1 is accepted between groups but not checked.
-- **Control values are compared as trimmed text**, not numerically (`0001` and `1` differ). Counts are parsed as unsigned integers.
-- **CR and LF are skipped after any segment terminator**, including runs of several blank lines; whitespace elsewhere is data.
-- The whole interchange is checked before you can iterate it, so `parse` reads the input twice (once to validate, once when you iterate). There is no streaming/incremental API.
-- No benchmarks are published.
-
-## License
+## Licence
 
 Apache-2.0 (see `LICENSE-APACHE`). © Chaitanya Bharath Gopu.
