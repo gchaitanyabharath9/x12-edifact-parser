@@ -2,8 +2,8 @@
 
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
-uses [Semantic Versioning](https://semver.org/). Nothing has been published
-to crates.io yet.
+uses [Semantic Versioning](https://semver.org/). Only 0.3.0 has been published
+to crates.io; 0.1.0 and 0.2.0 exist as repository history only.
 
 ## [Unreleased]
 
