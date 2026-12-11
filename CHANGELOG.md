@@ -2,10 +2,18 @@
 
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
-uses [Semantic Versioning](https://semver.org/). Only 0.3.0 has been published
-to crates.io; 0.1.0 and 0.2.0 exist as repository history only.
+uses [Semantic Versioning](https://semver.org/). crates.io has 0.3.0 and
+later; 0.1.0 and 0.2.0 exist as repository history only.
 
 ## [Unreleased]
+
+## [0.3.1] - 2026-12-16
+
+No change to the library or its behavior; you can skip this release if you are on 0.3.0.
+
+### Changed
+
+- README: install from crates.io (`cargo install x12-edifact-parser`, `x12-edifact-parser = "0.3"`) and status badges. The README shipped with 0.3.0 still said nothing was published and installed from git.
 
 ## [0.3.0] - 2026-12-10
 

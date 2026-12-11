@@ -3,8 +3,8 @@ message: "If you use this software, please cite it as below."
 type: software
 title: "x12-edifact-parser"
 abstract: "Borrowing tokenizer for ANSI X12 and UN/EDIFACT interchanges with delimiter detection and envelope checks."
-version: "0.3.0"
-date-released: "2026-12-10"
+version: "0.3.1"
+date-released: "2026-12-16"
 license: Apache-2.0
 repository-code: "https://github.com/gchaitanyabharath9/x12-edifact-parser"
 keywords:
