@@ -4,7 +4,7 @@ type: software
 title: "x12-edifact-parser"
 abstract: "Borrowing tokenizer for ANSI X12 and UN/EDIFACT interchanges with delimiter detection and envelope checks."
 version: "0.3.1"
-date-released: "2026-12-16"
+date-released: "2026-12-17"
 license: Apache-2.0
 repository-code: "https://github.com/gchaitanyabharath9/x12-edifact-parser"
 keywords:
