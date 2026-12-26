@@ -10,6 +10,7 @@ later; 0.1.0 and 0.2.0 exist as repository history only.
 ### Added
 
 - CI: CodeQL analysis of the Rust code on pull requests, pushes to main and weekly.
+- `stream` example: reads a file with `SegmentReader` and prints segment counts per type.
 
 ### Changed
 
