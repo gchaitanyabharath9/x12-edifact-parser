@@ -138,8 +138,10 @@ struct Body {
     format: Format,
     delims: Delimiters,
     checker: Option<Checker>,
-    /// EDIFACT without UNA: the repetition separator depends on UNB01.
+    /// EDIFACT: the repetition separator depends on UNB01, not yet read.
     version_pending: bool,
+    /// The interchange started with UNA.
+    has_una: bool,
 }
 
 impl<R> fmt::Debug for SegmentReader<R> {
@@ -286,7 +288,7 @@ impl<R: BufRead> SegmentReader<R> {
             return Err(located(start, self.whitespace_only()?));
         }
         let rest = &self.buf[self.pos..];
-        let (format, delims, version_pending) = if rest.starts_with(b"ISA") {
+        let (format, delims, version_pending, has_una) = if rest.starts_with(b"ISA") {
             let cap = self.max_len.max(ISA_LEN);
             let d = loop {
                 match x12_delimiters(&self.buf[self.pos..]) {
@@ -299,14 +301,15 @@ impl<R: BufRead> SegmentReader<R> {
                     r => break r,
                 }
             };
-            (Format::X12, d.map_err(|e| located(start, e))?, false)
+            let d = d.map_err(|e| located(start, e))?;
+            (Format::X12, d, false, false)
         } else if rest.starts_with(b"UNA") {
             self.ensure(9)?;
             let d = una_delimiters(&self.buf[self.pos..]).map_err(|e| located(start, e))?;
             self.pos += 9;
-            (Format::Edifact, d, false)
+            (Format::Edifact, d, true, true)
         } else if rest.starts_with(b"UNB") {
-            (Format::Edifact, Delimiters::EDIFACT_DEFAULT, true)
+            (Format::Edifact, Delimiters::EDIFACT_DEFAULT, true, false)
         } else {
             return Err(located(start, Error::UnknownFormat));
         };
@@ -315,6 +318,7 @@ impl<R: BufRead> SegmentReader<R> {
             delims,
             checker: self.check.then(|| Checker::new(format, self.opts)),
             version_pending,
+            has_una,
         });
         self.started = true;
         Ok(true)
@@ -398,7 +402,7 @@ impl<R: BufRead> SegmentReader<R> {
         check_tag(&seg, usize_offset(offset)).map_err(|e| located(offset, e))?;
         if body.version_pending {
             body.version_pending = false;
-            apply_syntax_version(&mut body.delims, &seg);
+            apply_syntax_version(&mut body.delims, &seg, body.has_una);
             seg.delims = body.delims;
         }
         if let Some(checker) = &mut body.checker {

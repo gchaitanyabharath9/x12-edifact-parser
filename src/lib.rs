@@ -61,7 +61,8 @@ pub struct Delimiters {
     /// Separates components within a composite element (`:` by convention).
     pub component: u8,
     /// Repetition separator: X12 ISA11 if it holds a separator; EDIFACT UNA
-    /// position 5 if not a space, or `*` for syntax version 4 without UNA.
+    /// position 5 if not a space and UNB declares syntax version 4, or `*`
+    /// for syntax version 4 without UNA.
     pub repetition: Option<u8>,
     /// Ends a segment (`~` / `'` by convention).
     pub segment: u8,
@@ -708,8 +709,15 @@ fn parse_one(
     let (format, delims, body_start, una) = if rest.starts_with(b"ISA") {
         (Format::X12, x12_delimiters(rest).map_err(at)?, start, None)
     } else if rest.starts_with(b"UNA") {
-        let d = una_delimiters(rest).map_err(at)?;
+        let mut d = una_delimiters(rest).map_err(at)?;
         let body = skip_newlines(input.as_bytes(), start + 9);
+        if let Some(end) = find_unreleased(&input.as_bytes()[body..], 0, d.segment, d.release) {
+            let unb = Segment {
+                raw: &input[body..body + end],
+                delims: d,
+            };
+            apply_syntax_version(&mut d, &unb, true);
+        }
         (Format::Edifact, d, body, Some(&input[start..start + 9]))
     } else if rest.starts_with(b"UNB") {
         let mut d = Delimiters::EDIFACT_DEFAULT;
@@ -718,7 +726,7 @@ fn parse_one(
                 raw: &input[start..start + end],
                 delims: d,
             };
-            apply_syntax_version(&mut d, &unb);
+            apply_syntax_version(&mut d, &unb, false);
         }
         (Format::Edifact, d, start, None)
     } else {
@@ -815,8 +823,9 @@ fn x12_delimiters(bytes: &[u8]) -> Result<Delimiters, Error> {
 }
 
 /// Read EDIFACT delimiters from a UNA service string advice (`bytes` starts
-/// with `UNA`). Position 5 is the repetition separator (syntax version 4);
-/// a space there means none, as does a space in the release position.
+/// with `UNA`). Position 5 is the repetition separator; a space there means
+/// none, as does a space in the release position. [`apply_syntax_version`]
+/// drops it again unless UNB declares syntax version 4.
 fn una_delimiters(bytes: &[u8]) -> Result<Delimiters, Error> {
     if bytes.len() < 9 {
         return Err(Error::Truncated {
@@ -841,9 +850,10 @@ fn una_delimiters(bytes: &[u8]) -> Result<Delimiters, Error> {
     Ok(delims)
 }
 
-/// Without UNA, syntax version 4 (UNB01 component 2 = `4`) uses `*` as the
-/// repetition separator. Earlier versions have none.
-fn apply_syntax_version(delims: &mut Delimiters, unb: &Segment<'_>) {
+/// Only syntax version 4 (UNB01 component 2 = `4`) has a repetition
+/// separator: the one from UNA position 5, or `*` without UNA. For other
+/// versions that position is reserved and is ignored.
+fn apply_syntax_version(delims: &mut Delimiters, unb: &Segment<'_>, has_una: bool) {
     if unb.tag() != "UNB" {
         return;
     }
@@ -851,7 +861,9 @@ fn apply_syntax_version(delims: &mut Delimiters, unb: &Segment<'_>) {
         .element(1)
         .and_then(|e| e.component(1))
         .map(|c| c.as_str().trim());
-    if version == Some("4") {
+    if version != Some("4") {
+        delims.repetition = None;
+    } else if !has_una {
         delims.repetition = Some(b'*');
     }
 }

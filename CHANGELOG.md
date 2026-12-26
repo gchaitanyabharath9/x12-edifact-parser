@@ -11,6 +11,10 @@ later; 0.1.0 and 0.2.0 exist as repository history only.
 
 - CI: CodeQL analysis of the Rust code on pull requests, pushes to main and weekly.
 
+### Changed
+
+- EDIFACT: the repetition separator in UNA position 5 is now used only when UNB declares syntax version 4. For other versions the position is reserved and ignored, so elements containing that character are no longer split.
+
 ## [0.3.1] - 2026-12-24
 
 No change to the library or its behavior; you can skip this release if you are on 0.3.0.
