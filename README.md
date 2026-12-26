@@ -83,7 +83,7 @@ for seg in SegmentReader::new(BufReader::new(file)).max_segment_len(64 * 1024) {
 
 - **Format detection.** Input starting with `ISA` is X12; input starting with `UNA` or `UNB` is EDIFACT. A leading UTF-8 BOM is skipped.
 - **X12 delimiters from the ISA header.** Element separator = byte 3, repetition separator = ISA11 (only when it is a single non-alphanumeric character), component separator = ISA16, segment terminator = the byte after ISA16. The ISA segment must be exactly 106 bytes including its terminator.
-- **EDIFACT delimiters.** The optional `UNA` sets component, element, decimal mark, release character, repetition separator (position 5) and segment terminator. Without `UNA` the defaults `:+.? '` apply, plus `*` as repetition separator when UNB01 declares syntax version 4. A space in the release or repetition position means "none".
+- **EDIFACT delimiters.** The optional `UNA` sets component, element, decimal mark, release character, repetition separator (position 5) and segment terminator. Position 5 is used only when UNB01 declares syntax version 4; for other versions it is reserved and ignored. Without `UNA` the defaults `:+.? '` apply, plus `*` as repetition separator when UNB01 declares syntax version 4. A space in the release or repetition position means "none".
 - **Release character.** `?+` is a literal `+`, `??` a literal `?`. Splitting honours releases; `unescape()` returns a `Cow<str>` that only allocates when a release character is present.
 - **Iteration.** `segments()` -> `Segment` (`tag()`, `element(n)`), `Element` (`components()`, `repetitions()`), `Component`. Element 0 is the tag, so `element(13)` of ISA is ISA13.
 - **Envelope checks with typed errors:**
@@ -102,7 +102,6 @@ The sample files in `tests/fixtures/` (X12 850 and 810, EDIFACT ORDERS and INVOI
 
 - **Tokenizer only.** No implementation-guide or segment-dictionary validation: it does not know which segments an 850 or an ORDERS message requires, element data types, lengths or code lists.
 - **UTF-8 only.** `parse` takes `&str`; `SegmentReader` rejects segments that are not valid UTF-8. EDIFACT syntax levels such as UNOA-UNOC are Latin-1 or similar byte encodings; decode them first. Delimiters must be ASCII.
-- **Repetition separator in UNA position 5 is always honoured** when it is not a space, also for syntax version 3 interchanges where that position is reserved.
 - **No EDIFACT UIH/UIZ (interactive) envelopes, no UNO/UNP packages.** X12 TA1 is accepted between groups but not checked.
 - **Validation stops at the first error** in a file; there is no error recovery.
 - **CR and LF are skipped after any segment terminator** and between interchanges; whitespace elsewhere is data.

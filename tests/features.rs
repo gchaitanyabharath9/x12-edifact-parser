@@ -212,3 +212,25 @@ fn located_errors_point_at_the_offending_bytes() {
         }
     );
 }
+
+#[test]
+fn edifact_una_position_5_depends_on_the_syntax_version() {
+    // The same UNA in front of a version 3 and a version 4 interchange.
+    let v4 = "UNA:+.?*'UNB+UNOC:4+S+R+261210:1200+R1'UNH+1+ORDERS:D:96A:UN'\
+              FTX+AAI+++A*B'UNT+3+1'UNZ+1+R1'";
+    let v3 = v4.replace("UNOC:4", "UNOC:3");
+
+    let ic = Interchange::parse(v4).unwrap();
+    assert_eq!(ic.delimiters().repetition, Some(b'*'));
+    assert_eq!(reps(&ic, "FTX", 4), ["A", "B"]);
+
+    let ic = Interchange::parse(&v3).unwrap();
+    assert_eq!(ic.delimiters().repetition, None);
+    assert_eq!(reps(&ic, "FTX", 4), ["A*B"]);
+
+    // The version is read per interchange.
+    let both = format!("{v3}\n{v4}");
+    let all = Interchange::parse_all(&both).unwrap();
+    assert_eq!(all[0].delimiters().repetition, None);
+    assert_eq!(all[1].delimiters().repetition, Some(b'*'));
+}

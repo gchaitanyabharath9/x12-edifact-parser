@@ -312,3 +312,17 @@ fn io_errors_are_reported_and_end_the_iterator() {
     assert!(err.to_string().contains("disk on fire"));
     assert!(reader.next().is_none());
 }
+
+#[test]
+fn stream_una_position_5_is_ignored_for_syntax_version_3() {
+    let v3 = "UNA:+.?*'\nUNB+UNOC:3+S+R+261210:1200+R1'UNH+1+ORDERS:D:96A:UN'\
+              FTX+AAI+++A*B'UNT+3+1'UNZ+1+R1'";
+    let v4 = v3.replace("UNOC:3", "UNOC:4");
+    let both = format!("{v3}\n{v4}");
+    let segs = read_all(both.as_bytes(), 3).unwrap();
+    assert_eq!(segs.len(), 10);
+    assert_eq!(segs[2].delimiters().repetition, None);
+    assert_eq!(segs[7].delimiters().repetition, Some(b'*'));
+    let reps = segs[2].segment().element(4).unwrap().repetitions().count();
+    assert_eq!(reps, 1);
+}
