@@ -79,6 +79,12 @@ for seg in SegmentReader::new(BufReader::new(file)).max_segment_len(64 * 1024) {
 }
 ```
 
+[`examples/stream.rs`](examples/stream.rs) streams a file and prints how many segments of each type it holds:
+
+```bash
+cargo run --example stream -- tests/fixtures/x12_850.edi
+```
+
 ## Features
 
 - **Format detection.** Input starting with `ISA` is X12; input starting with `UNA` or `UNB` is EDIFACT. A leading UTF-8 BOM is skipped.
