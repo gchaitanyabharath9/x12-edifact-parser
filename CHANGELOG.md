@@ -7,6 +7,8 @@ later; 0.1.0 and 0.2.0 exist as repository history only.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-27
+
 ### Added
 
 - CI: CodeQL analysis of the Rust code on pull requests, pushes to main and weekly.
