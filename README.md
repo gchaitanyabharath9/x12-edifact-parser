@@ -22,7 +22,7 @@ or use the library from git in `Cargo.toml`:
 
 ```toml
 [dependencies]
-x12-edifact-parser = "0.3"
+x12-edifact-parser = "0.4"
 ```
 
 Minimum supported Rust version: 1.82.
