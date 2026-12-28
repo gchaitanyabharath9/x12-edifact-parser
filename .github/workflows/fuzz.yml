@@ -24,8 +24,10 @@ jobs:
           toolchain: nightly
       - run: cargo install cargo-fuzz --version 0.13.2 --locked
       - name: run each target (1 minute on PRs, 10 minutes nightly)
+        env:
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          secs=60; [ "${{ github.event_name }}" = pull_request ] || secs=600
+          secs=60; [ "$EVENT_NAME" = pull_request ] || secs=600
           for t in parse stream; do cargo fuzz run "$t" -- -max_total_time=$secs -max_len=65536; done
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
