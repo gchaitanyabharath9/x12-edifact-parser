@@ -5,7 +5,7 @@ and add a test for every behaviour change.
 
 ## Gates
 
-Every change must pass these, on stable Rust and on the MSRV (1.82):
+Every change must pass these on stable Rust:
 
 ```bash
 cargo fmt --check
@@ -14,7 +14,8 @@ cargo test
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
 ```
 
-CI runs them on Linux, Windows and macOS.
+CI runs `cargo test` on Linux, Windows and macOS and on the MSRV (1.82); it runs format,
+Clippy and documentation checks on Linux only.
 
 ## Guidelines
 
