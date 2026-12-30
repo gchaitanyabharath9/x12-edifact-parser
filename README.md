@@ -18,7 +18,7 @@ Install the CLI from crates.io:
 cargo install x12-edifact-parser
 ```
 
-or use the library from git in `Cargo.toml`:
+or add the library in `Cargo.toml`:
 
 ```toml
 [dependencies]
@@ -113,6 +113,10 @@ The sample files in `tests/fixtures/` (X12 850 and 810, EDIFACT ORDERS and INVOI
 - **CR and LF are skipped after any segment terminator** and between interchanges; whitespace elsewhere is data.
 - `Interchange::parse` checks the whole input before you can iterate it, so it reads the input twice. Use `SegmentReader` for large files.
 - No benchmarks are published.
+
+## Security
+
+Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
 
 ## Contributing
 
